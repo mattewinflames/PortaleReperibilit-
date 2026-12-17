@@ -48,7 +48,8 @@ export interface EarningsLine {
  */
 export interface EarningsDetail {
   monthLabel: string;
-  taxPercentage: number;
+  /** Netto stimato con nettoMese, calcolato sul lordo totale di ciascuna lettura. */
+  net: { competenza: number; cassa: number };
   competenza: { onCall: EarningsLine; intervention: EarningsLine };
   cassa: { onCall: EarningsLine; intervention: EarningsLine };
 }
@@ -69,7 +70,14 @@ export interface MonthlySummary {
 export interface Settings {
   onCallRate: string;
   interventionRate: string;
+  /** Non più usato per il netto; resta salvato perché le regole lo richiedono. */
   taxPercentage: number;
+  /** Imponibile IRPEF dell'anno, dalla busta di dicembre. Se manca: 32858,01. */
+  imponibileIrpefAnnuo?: number;
+  /** Contributi a carico del dipendente, come frazione (0,1026 = 10,26%). */
+  aliquotaContributi?: number;
+  /** Addizionali regionale + comunale, come frazione. 0 = non stimate. */
+  addizionali?: number;
 }
 
 /**

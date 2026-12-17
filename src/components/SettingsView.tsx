@@ -5,6 +5,7 @@ import { Settings, SolidarityDate } from '../types';
 import { format } from 'date-fns';
 import { cn } from '../lib/utils';
 import { makeSolidarityDate } from '../lib/solidarity';
+import { fiscalSettings } from '../lib/netto';
 
 interface SettingsViewProps {
   solidarityDates: SolidarityDate[];
@@ -25,7 +26,12 @@ export function SettingsView({
 }: SettingsViewProps) {
   const [localOnCallRate, setLocalOnCallRate] = useState(settings.onCallRate);
   const [localInterventionRate, setLocalInterventionRate] = useState(settings.interventionRate);
-  const [localTaxPercentage, setLocalTaxPercentage] = useState(settings.taxPercentage);
+  // Parametri fiscali: le percentuali si mostrano come 10,26 e si salvano come 0,1026.
+  const toPercentText = (f: number) => String(Math.round(f * 10000) / 100).replace('.', ',');
+  const [localImponibile, setLocalImponibile] = useState(() => String(fiscalSettings(settings).imponibileIrpefAnnuo).replace('.', ','));
+  const [localContributi, setLocalContributi] = useState(() => toPercentText(fiscalSettings(settings).aliquotaContributi));
+  const [localAddizionali, setLocalAddizionali] = useState(() => toPercentText(fiscalSettings(settings).addizionali));
+  const [fiscalError, setFiscalError] = useState<string | null>(null);
   const [isSaved, setIsSaved] = useState(false);
   const [isMigrating, setIsMigrating] = useState(false);
   const [importStatus, setImportStatus] = useState<{ type: 'success' | 'error', message: string } | null>(null);
@@ -64,20 +70,48 @@ export function SettingsView({
   useEffect(() => {
     setLocalOnCallRate(settings.onCallRate);
     setLocalInterventionRate(settings.interventionRate);
-    setLocalTaxPercentage(settings.taxPercentage);
+    const f = fiscalSettings(settings);
+    setLocalImponibile(String(f.imponibileIrpefAnnuo).replace('.', ','));
+    setLocalContributi(toPercentText(f.aliquotaContributi));
+    setLocalAddizionali(toPercentText(f.addizionali));
   }, [settings]);
 
   const handleSave = () => {
-    // Le regole Firestore accettano solo un intero fra 0 e 100:
-    // un "23,5" faceva fallire la scrittura senza spiegazioni.
-    const tax = Math.min(100, Math.max(0, Math.round(Number(localTaxPercentage) || 0)));
+    // "32.858,01" e "32858,01" all'italiana; "32858.01" col punto decimale.
+    const num = (v: string) => {
+      const t = v.trim().replace(/\s/g, '');
+      return Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t);
+    };
+    const imponibile = num(localImponibile);
+    const contributi = num(localContributi);
+    const addizionali = num(localAddizionali);
+    if (!Number.isFinite(imponibile) || imponibile < 0 || imponibile > 10_000_000) {
+      setFiscalError('Imponibile IRPEF annuo non valido.');
+      return;
+    }
+    if (!Number.isFinite(contributi) || contributi < 0 || contributi > 50) {
+      setFiscalError('Aliquota contributi non valida (0–50%).');
+      return;
+    }
+    if (!Number.isFinite(addizionali) || addizionali < 0 || addizionali > 20) {
+      setFiscalError('Addizionali non valide (0–20%).');
+      return;
+    }
+    if (!/^[0-9]{1,5}([.,][0-9]{1,4})?$/.test(localOnCallRate.trim()) || !/^[0-9]{1,5}([.,][0-9]{1,4})?$/.test(localInterventionRate.trim())) {
+      setFiscalError('Tariffe non valide: usa un numero con al massimo 4 decimali, es. 3,5361.');
+      return;
+    }
+    setFiscalError(null);
 
     onUpdateSettings({
-      onCallRate: localOnCallRate,
-      interventionRate: localInterventionRate,
-      taxPercentage: tax
+      onCallRate: localOnCallRate.trim(),
+      interventionRate: localInterventionRate.trim(),
+      // Non più usata per il netto: si conserva il valore salvato.
+      taxPercentage: settings.taxPercentage,
+      imponibileIrpefAnnuo: Math.round(imponibile * 100) / 100,
+      aliquotaContributi: Math.round(contributi * 100) / 10000,
+      addizionali: Math.round(addizionali * 100) / 10000,
     });
-    setLocalTaxPercentage(tax);
     setIsSaved(true);
     setTimeout(() => setIsSaved(false), 3000);
   };
@@ -214,23 +248,53 @@ export function SettingsView({
             </div>
           </div>
 
-          <div className="pt-4 flex items-center justify-between">
-            <div className="space-y-1">
-              <label className="block text-[10px] font-bold text-on-surface-variant uppercase tracking-widest">Percentuale Tasse</label>
-              <p className="text-[10px] text-on-surface-variant">Aliquota per calcolo Netto/Lordo.</p>
+          {/* Parametri per il netto: scaglioni IRPEF e detrazioni (lib/netto.ts). */}
+          <div className="pt-4 space-y-4">
+            <div>
+              <p className="block text-[10px] font-bold text-on-surface-variant uppercase tracking-widest">Calcolo del netto</p>
+              <p className="text-[10px] text-on-surface-variant mt-1">Scaglioni IRPEF 2026 e detrazioni per lavoro dipendente.</p>
             </div>
-            <div className="relative w-32">
-              <input 
-                type="number" 
-                min={0}
-                max={100}
-                step={1}
-                value={localTaxPercentage}
-                onChange={(e) => setLocalTaxPercentage(Number(e.target.value))}
-                className="w-full bg-surface-container-lowest border border-outline-variant/20 rounded-xl py-3 px-4 text-right font-bold focus:outline-none focus:border-primary/50 transition-all pr-10"
-              />
-              <span className="absolute right-4 top-1/2 -translate-y-1/2 text-on-surface font-bold">%</span>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {[
+                {
+                  label: 'Imponibile IRPEF annuo',
+                  value: localImponibile,
+                  set: setLocalImponibile,
+                  unit: '€',
+                  help: 'Busta di dicembre, riga PROGRESSIVI ANNO, colonna Imponibile',
+                },
+                {
+                  label: 'Aliquota contributi',
+                  value: localContributi,
+                  set: setLocalContributi,
+                  unit: '%',
+                  help: 'Contributi a tuo carico in busta.',
+                },
+                {
+                  label: 'Addizionali regionale + comunale',
+                  value: localAddizionali,
+                  set: setLocalAddizionali,
+                  unit: '%',
+                  help: 'Lascia 0 per non stimarle.',
+                },
+              ].map((f) => (
+                <div key={f.label} className="space-y-2">
+                  <label className="block text-[10px] font-bold text-on-surface-variant uppercase tracking-widest">{f.label}</label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={f.value}
+                      onChange={(e) => { f.set(e.target.value); setFiscalError(null); }}
+                      className="w-full bg-surface-container-lowest border border-outline-variant/20 rounded-xl py-3 pl-4 pr-10 text-right font-bold focus:outline-none focus:border-primary/50 transition-all"
+                    />
+                    <span className="absolute right-4 top-1/2 -translate-y-1/2 text-on-surface font-bold">{f.unit}</span>
+                  </div>
+                  <p className="text-[10px] text-on-surface-variant italic">{f.help}</p>
+                </div>
+              ))}
             </div>
+            {fiscalError && <p className="text-xs font-bold text-error">{fiscalError}</p>}
           </div>
 
           <div className="pt-6 border-t border-outline-variant/10 flex justify-end items-center gap-4">

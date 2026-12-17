@@ -33,6 +33,7 @@ import {
 } from 'recharts';
 import { cn } from '../lib/utils';
 import { TREND_MONTHS, classifyTrend, trendWindow } from '../lib/trend';
+import { nettoMese } from '../lib/netto';
 import {
   breakdown,
   buildHoursIndex,
@@ -171,13 +172,29 @@ export function StatisticsView({ shifts, interventions, settings }: StatisticsVi
   const ytd = useMemo(() => periodHours(selectedYear), [hoursIndex, selectedYear, selectedCategory, lastClosedMonth]);
   const ytdPrev = useMemo(() => periodHours(prevYear), [hoursIndex, prevYear, selectedCategory, lastClosedMonth]);
 
+  /**
+   * Netto di più mesi: si calcola mese per mese sul lordo di ciascuno e si
+   * somma, perché le imposte sono progressive (lib/netto.ts). Per gli anni
+   * passati si usa comunque l'imponibile annuo impostato: è una stima.
+   */
+  const netOfMonths = (year: number, lastMonth: number) => {
+    let net = 0;
+    for (let m = 0; m <= lastMonth; m++) {
+      const b = breakdown(hoursIndex, monthRange(year, m));
+      const gross =
+        (maskOnCall ? 0 : b.onCallHours) * rateOnCall + (maskIntervention ? 0 : b.interventionHours) * rateIntervention;
+      net += nettoMese(gross, settings);
+    }
+    return net;
+  };
+
   const totalHours = ytd.onCall + ytd.intervention;
   const totalGross = ytd.onCall * rateOnCall + ytd.intervention * rateIntervention;
-  const totalNet = totalGross * (1 - settings.taxPercentage / 100);
+  const totalNet = useMemo(() => netOfMonths(selectedYear, lastClosedMonth), [hoursIndex, selectedYear, selectedCategory, lastClosedMonth, settings]);
 
   const prevTotalHours = ytdPrev.onCall + ytdPrev.intervention;
   const prevTotalGross = ytdPrev.onCall * rateOnCall + ytdPrev.intervention * rateIntervention;
-  const prevTotalNet = prevTotalGross * (1 - settings.taxPercentage / 100);
+  const prevTotalNet = useMemo(() => netOfMonths(prevYear, lastClosedMonth), [hoursIndex, prevYear, selectedCategory, lastClosedMonth, settings]);
 
   /** Numero di interventi nel periodo concluso. */
   const countInterventions = (year: number) =>
@@ -214,11 +231,11 @@ export function StatisticsView({ shifts, interventions, settings }: StatisticsVi
     return {
       hours: onCall + intervention,
       gross,
-      net: gross * (1 - settings.taxPercentage / 100),
+      net: netOfMonths(selectedYear, 11),
       remaining: Math.max(0, gross - totalGross),
       progress: gross > 0 ? Math.min(100, (totalGross / gross) * 100) : 0,
     };
-  }, [hoursIndex, selectedYear, selectedCategory, rateOnCall, rateIntervention, settings.taxPercentage, totalGross]);
+  }, [hoursIndex, selectedYear, selectedCategory, rateOnCall, rateIntervention, settings, totalGross]);
 
   // Trends
   const calculateTrend = (current: number, previous: number) => {
@@ -293,7 +310,7 @@ export function StatisticsView({ shifts, interventions, settings }: StatisticsVi
       dataPoint.interventi = intHours;
       dataPoint.totale = onCallHours + intHours;
       dataPoint.gross = (onCallHours * rateOnCall) + (intHours * rateIntervention);
-      dataPoint.net = dataPoint.gross * (1 - settings.taxPercentage / 100);
+      dataPoint.net = nettoMese(dataPoint.gross, settings);
 
       // All years data for multi-year chart
       availableYears.forEach(year => {
@@ -308,7 +325,7 @@ export function StatisticsView({ shifts, interventions, settings }: StatisticsVi
       
       return dataPoint;
     });
-  }, [filteredShifts, filteredInterventions, shifts, interventions, availableYears, rateOnCall, rateIntervention, settings.taxPercentage, selectedCategory]);
+  }, [filteredShifts, filteredInterventions, shifts, interventions, availableYears, rateOnCall, rateIntervention, settings, selectedCategory]);
 
   const activeMonthlyData = monthlyData.filter(d => {
     const hasAnyData = availableYears.some(year => d[`year_${year}`] > 0);

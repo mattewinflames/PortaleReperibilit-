@@ -42,9 +42,10 @@ import {
 } from 'firebase/firestore';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ShiftArc } from './components/ShiftArc';
+import { DEFAULT_ON_CALL_RATE, nettoMese } from './lib/netto';
 
 const DEFAULT_SETTINGS: Settings = {
-  onCallRate: '12,50',
+  onCallRate: DEFAULT_ON_CALL_RATE,
   interventionRate: '45,00',
   taxPercentage: 23,
 };
@@ -184,7 +185,8 @@ export default function App() {
       grossOnCall: onCall,
       grossIntervention: intervention,
       currentGross: gross,
-      currentNet: gross * (1 - (settings.taxPercentage || 0) / 100),
+      // Scaglioni IRPEF e detrazioni sul lordo totale del mese (lib/netto.ts).
+      currentNet: nettoMese(gross, settings),
     };
   }, [monthly, settings]);
 
@@ -216,7 +218,14 @@ export default function App() {
 
     return {
       monthLabel: label(dashboardMonth),
-      taxPercentage: settings.taxPercentage || 0,
+      net: {
+        competenza: nettoMese(
+          monthly.onCallHours * rateOnCall + monthly.interventionHours * rateIntervention,
+          settings,
+        ),
+        // Una busta: copertura del mese prima + interventi di due mesi prima.
+        cassa: nettoMese(bPrev.onCallHours * rateOnCall + bPrev2.interventionHours * rateIntervention, settings),
+      },
       competenza: {
         onCall: {
           hours: monthly.onCallHours,

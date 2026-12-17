@@ -48,7 +48,12 @@ export function SummaryCards({ summary, detail, onResetNetEarnings }: SummaryCar
               {eur(summary.netEarningsEstimate)}
             </h2>
             <p className="text-on-surface-variant text-xs sm:text-sm flex flex-wrap items-center gap-2">
-              <span className="text-primary font-bold">Guadagno Netto (Stima)</span>
+              <span
+                className="text-primary font-bold cursor-help underline decoration-dotted decoration-primary/40 underline-offset-4"
+                title="Calcolato con scaglioni IRPEF 2026 e detrazioni lavoro dipendente sull'imponibile annuo impostato."
+              >
+                Guadagno Netto (Stima)
+              </span>
               <span className="hidden sm:inline w-1 h-1 bg-outline rounded-full" />
               <span>{summary.month}</span>
 
@@ -144,8 +149,9 @@ interface DetailPanelProps {
 function DetailPanel({ detail, view, onViewChange, onClose }: DetailPanelProps) {
   const lines = view === 'competenza' ? detail.competenza : detail.cassa;
   const gross = lines.onCall.gross + lines.intervention.gross;
-  const tax = gross * (detail.taxPercentage / 100);
-  const net = gross - tax;
+  const net = view === 'competenza' ? detail.net.competenza : detail.net.cassa;
+  const tax = gross - net;
+  const taxShare = gross > 0 ? (tax / gross) * 100 : 0;
 
   return (
     <motion.div
@@ -218,7 +224,7 @@ function DetailPanel({ detail, view, onViewChange, onClose }: DetailPanelProps) 
             <span className="font-headline font-bold text-lg">{eur(gross)}</span>
           </div>
           <div className="flex justify-between items-baseline gap-4 py-2">
-            <span className="text-xs text-on-surface-variant">Prelievo stimato ({detail.taxPercentage}%)</span>
+            <span className="text-xs text-on-surface-variant">Contributi e imposte ({taxShare.toLocaleString('it-IT', { maximumFractionDigits: 1 })}%)</span>
             <span className="font-headline text-sm text-error">−{eur(tax).replace('€ ', '€ ')}</span>
           </div>
           <div className="flex justify-between items-baseline gap-4 pt-3 border-t border-outline-variant/25">
