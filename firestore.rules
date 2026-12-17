@@ -60,8 +60,13 @@ service cloud.firestore {
     }
 
     // Importi in formato italiano o anglosassone: "12,50" / "12.50" / "45"
+    // Fino a 4 decimali: la tariffa reale in busta è 3,5361 €/h.
     function isRateString(value) {
-      return value is string && value.matches('^[0-9]{1,5}([.,][0-9]{1,2})?$');
+      return value is string && value.matches('^[0-9]{1,5}([.,][0-9]{1,4})?$');
+    }
+
+    function isOptionalNumberIn(data, field, min, max) {
+      return !(field in data) || (data[field] is number && data[field] >= min && data[field] <= max);
     }
 
     function isCalendarYear(value) {
@@ -118,10 +123,15 @@ service cloud.firestore {
 
     function isValidSettings(data) {
       return requiredFields(['onCallRate', 'interventionRate', 'taxPercentage']) &&
-        onlyFields(['onCallRate', 'interventionRate', 'taxPercentage']) &&
+        onlyFields(['onCallRate', 'interventionRate', 'taxPercentage',
+                    'imponibileIrpefAnnuo', 'aliquotaContributi', 'addizionali']) &&
         isRateString(data.onCallRate) &&
         isRateString(data.interventionRate) &&
-        data.taxPercentage is int && data.taxPercentage >= 0 && data.taxPercentage <= 100;
+        data.taxPercentage is int && data.taxPercentage >= 0 && data.taxPercentage <= 100 &&
+        // Parametri del netto: facoltativi, così le impostazioni salvate prima restano valide.
+        isOptionalNumberIn(data, 'imponibileIrpefAnnuo', 0, 10000000) &&
+        isOptionalNumberIn(data, 'aliquotaContributi', 0, 0.5) &&
+        isOptionalNumberIn(data, 'addizionali', 0, 0.2);
     }
 
     // Periodo di ferie: giornate intere, estremi inclusi, date AAAA-MM-GG.

@@ -133,6 +133,18 @@ async function main() {
   await it('tariffa "abc" rifiutata', () =>
     assertFails(setDoc(doc(alice, `users/${ALICE}/settings/current`), { ...validSettings, onCallRate: 'abc' })));
 
+  await it('tariffa con 4 decimali (3,5361) accettata', () =>
+    assertSucceeds(setDoc(doc(alice, `users/${ALICE}/settings/current`), { ...validSettings, onCallRate: '3,5361' })));
+  await it('tariffa con 5 decimali rifiutata', () =>
+    assertFails(setDoc(doc(alice, `users/${ALICE}/settings/current`), { ...validSettings, onCallRate: '3,53612' })));
+  await it('parametri del netto accettati', () =>
+    assertSucceeds(setDoc(doc(alice, `users/${ALICE}/settings/current`), {
+      ...validSettings, imponibileIrpefAnnuo: 32858.01, aliquotaContributi: 0.1026, addizionali: 0 })));
+  await it('contributi come percentuale intera (10,26) rifiutati', () =>
+    assertFails(setDoc(doc(alice, `users/${ALICE}/settings/current`), { ...validSettings, aliquotaContributi: 10.26 })));
+  await it('imponibile come stringa rifiutato', () =>
+    assertFails(setDoc(doc(alice, `users/${ALICE}/settings/current`), { ...validSettings, imponibileIrpefAnnuo: '32858' })));
+
   console.log('\n-- Solidarietà --');
   await it('data valida accettata', () =>
     assertSucceeds(setDoc(doc(alice, `users/${ALICE}/solidarityDates/d1`), validSolidarity)));
